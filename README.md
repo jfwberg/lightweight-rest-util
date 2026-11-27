@@ -70,6 +70,7 @@ Explicit nonce challenges are retried once with a fresh proof.
 | DPoP signing certificate | `setDPoP(certificateName)` |
 | Initial nonce | Optional `setDPoPNonce(nonce)` |
 | Nonce-store context and scope | Optional `setDPoPNonceContext(...)` |
+| Response nonce persistence | `setDPoPNonceTtlSeconds(seconds)`, disabled by default; requires context |
 | Automatic nonce-challenge retry | `setDPoPNonceRetry(enabled)`, default true |
 
 For nonce storage, supply the same identity values used by any nonce writer:
@@ -84,6 +85,7 @@ utl.Rst request = new utl.Rst('Home_Org', true)
         'https://example.com/oauth/token',
         false                     // false: executing user; true: shared store
     )
+    .setDPoPNonceTtlSeconds(300)    // Optional local retention limit; enables response publication
     .setEndpoint('/limits');
 ```
 
@@ -124,7 +126,7 @@ provider metadata discovery have been removed. `setDPoP()` requires an earlier
 
 ### Explicit configuration
 
-Install **Lightweight - OAuth DPoP Util 0.1.0-2** (`04tP3000002LtrZIAS`)
+Install **Lightweight - OAuth DPoP Util 0.1.0-3** (`04tP3000002MBTVIA4`)
 before installing REST Util. Assign its `DPoP_Utilities`
 permission set, plus `Nonce_Read_Own` or `Nonce_Read_Shared` when using nonce storage.
 
@@ -165,9 +167,32 @@ the OAuth utility removes query and fragment from `htu`. DPoP authentication
 headers take precedence over custom headers. An explicit `use_dpop_nonce` challenge
 with a nonblank `DPoP-Nonce` header triggers at most one retry, even for write
 methods. Ordinary authentication failures are not retried. Response handling runs
-on the final response. Returned nonces remain local to this instance; REST Util
-does not persist them or assume a server nonce lifetime. The caller can inspect
-the final response and publish a nonce with an appropriate expiry if needed.
+on the final response.
+
+### Resource response nonce persistence
+
+With a nonce context, enable asynchronous response nonce persistence using
+`setDPoPNonceTtlSeconds(300)` (choose 1..86400 seconds for your server). Null
+disables publication, the default. This is a local retention limit, not a server
+lifetime guarantee. Assign `Nonce_Write_Shared` for shared scope or
+`Nonce_Write_Own` for the executing user. REST Util captures nonblank headers
+verbatim on challenges and successful responses, then publishes the latest nonce
+after the retry, including when the retry throws. A response without a nonce
+retains the earlier challenge. Publication errors propagate; accepted publication
+does not guarantee asynchronous persistence. Without a context, nonces stay local.
+
+| Configuration | Read scope | Required write permission when TTL is enabled |
+|---|---|---|
+| `shared=false` | Executing user's nonce (`Nonce_Read_Own`) | `Nonce_Write_Own` |
+| `shared=true` | Named-principal nonce (`Nonce_Read_Shared`) | `Nonce_Write_Shared` |
+
+Expiry is measured from receipt of the response, rather than asynchronous delivery.
+Only the latest nonblank nonce is published once per `call()`. This includes a final
+error response or a challenge when automatic retry is disabled. Blank or absent
+headers never clear storage or extend the expiry of a previously stored nonce.
+`setupRequest()` alone does not capture or persist responses. Publication failures
+raise `RestUtilException`, even if the resource request succeeded; a publication
+failure during retry failure handling can replace the original error.
 
 `call()` redacts Authorization and DPoP request headers on success and failure.
 `setupRequest()` exposes a live authenticated request for external execution;
@@ -176,8 +201,11 @@ instance again. A resource call immediately after authentication or automatic
 token renewal can race asynchronous nonce-store delivery; recovery after a final
 failure belongs to the caller.
 
-Validation: run `RstTest` in an org with both dependencies installed. The new
-guard tests cover missing certificate, token, real URL, and failure redaction.
+Validation: run `RstTest`, `RstDPoPTest` and `RstNoncePersistenceTest` in an org
+with both dependencies installed. Tests cover configuration guards, failure
+redaction, opaque nonce rotation, shared/per-user scope, asynchronous event delivery,
+expiry calculation and disabled persistence. The persistence tests initialize
+isolated nonce storage and assign the dependency's permission sets to the test user.
 Before release, exercise both examples with a token-bound certificate and verify
 the proof signature, `ath`, method/URL binding, nonce challenge retry, per-user and
 shared storage, and Named Credential renewal. These require a configured org and

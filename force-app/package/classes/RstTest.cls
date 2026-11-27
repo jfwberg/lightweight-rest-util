@@ -9,6 +9,62 @@
 private with sharing class RstTest {
 
     @IsTest
+    static void testResponseNonceCaptureAndRetention(){
+        Rst callout = new Rst().setDPoPCertificate('Key').setDPoPNonceTtlSeconds(300);
+        HttpResponse challenge = new HttpResponse();
+        challenge.setStatusCode(401);
+        challenge.setHeader('DPoP-Nonce', ' challenge ');
+        callout.captureDPoPNonce(challenge);
+        Assert.areEqual(' challenge ', callout.dpopNonce);
+        Assert.isNotNull(callout.dpopNonceObtainedAt);
+        HttpResponse success = new HttpResponse();
+        success.setStatusCode(200);
+        callout.captureDPoPNonce(success);
+        Assert.areEqual(' challenge ', callout.dpopNonce, 'Absent header must retain the challenge.');
+        success.setHeader('DPoP-Nonce', ' next ');
+        callout.captureDPoPNonce(success);
+        Assert.areEqual(' next ', callout.dpopNonce, 'Successful responses rotate the nonce verbatim.');
+        success.setHeader('DPoP-Nonce', ' ');
+        callout.captureDPoPNonce(success);
+        Assert.areEqual(' next ', callout.dpopNonce);
+        callout.publishDPoPNonce(); // No context: no publication or permission requirement.
+        Rst ordinary = new Rst();
+        ordinary.captureDPoPNonce(challenge);
+        Assert.isNull(ordinary.dpopNonce);
+        Assert.isNull(ordinary.dpopNonceObtainedAt);
+        for(Integer invalid : new List<Integer>{0, -1, 86401}){
+            try{
+                callout.setDPoPNonceTtlSeconds(invalid);
+                Assert.fail('Invalid retention must fail.');
+            }catch(Rst.RestUtilException e){
+                Assert.isTrue(e.getMessage().contains('1 to 86400'));
+            }
+        }
+        Assert.areEqual(callout, callout.setDPoPNonceTtlSeconds(1).setDPoPNonceTtlSeconds(86400).setDPoPNonceTtlSeconds(null));
+    }
+
+    @IsTest
+    static void testResponseNoncePublicationDisabledByDefault(){
+        oauth.NonceContext context = oauth.NonceStore.createContext('rest-test', 'provider', 'client', 'https://example.com', 'thumbprint');
+        System.runAs(TST_USER){
+            for(Boolean shared : new List<Boolean>{false, true}){
+                Rst callout = new Rst().setDPoPCertificate('Key').setDPoPNonceContext(context, shared);
+                HttpResponse response = new HttpResponse();
+                response.setStatusCode(200);
+                response.setHeader('DPoP-Nonce', 'nonce');
+                callout.captureDPoPNonce(response);
+                callout.publishDPoPNonce(); // Read-only configuration must not require write permission.
+                // Package-version validation can grant implicit permissions. Do not
+                // infer permission denial from this user's permission assignments.
+                // Enabled publication and scope are verified with initialized storage
+                // in RstNoncePersistenceTest.
+                callout.setDPoPNonceTtlSeconds(300).setDPoPNonceTtlSeconds(null);
+                callout.publishDPoPNonce();
+            }
+        }
+    }
+
+    @IsTest
     static void testDPoPRequiresCertificate(){
         try{
             new Rst().setDPoPCertificate(' ');

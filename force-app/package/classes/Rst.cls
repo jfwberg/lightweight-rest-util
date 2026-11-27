@@ -25,9 +25,11 @@ global with sharing class Rst {
     private transient String bearerToken;
 
     private String dpopCertificateName;
-    private transient String dpopNonce;
+    @TestVisible private transient String dpopNonce;
     private oauth.NonceContext dpopNonceContext;
     private Boolean dpopSharedNonce = false;
+    private Integer dpopNonceTtlSeconds;
+    @TestVisible private Datetime dpopNonceObtainedAt;
     private Boolean dpopRetryNonceChallenge = true;
     private Boolean dpopResolveNamedCredential = false;
 
@@ -242,6 +244,17 @@ global with sharing class Rst {
         }
         return this.setDPoPNonceContext(RstDPoP.nonceContext(prefix, provider, clientId,
             tokenEndpoint, this.dpopCertificateName), shared);
+    }
+
+    /** @description Set explicit local nonce retention (1..86400 seconds); null disables publication.
+     *              Requires a nonce context and its matching nonce write permission.
+     */
+    global Rst setDPoPNonceTtlSeconds(Integer seconds){
+        if(seconds != null && (seconds < 1 || seconds > 86400)){
+            throw new RestUtilException('DPoP nonce TTL seconds must be from 1 to 86400.');
+        }
+        this.dpopNonceTtlSeconds = seconds;
+        return this;
     }
 
     /** @description Enable or disable the single automatic nonce-challenge retry (default true). */
@@ -532,6 +545,7 @@ global with sharing class Rst {
      * @return this
      */
     global Rst call(){
+        this.dpopNonceObtainedAt = null;
         try{
             if(this.dpopCertificateName != null && this.dpopNonceContext != null){
                 oauth.NonceValue stored = this.dpopSharedNonce
@@ -545,18 +559,21 @@ global with sharing class Rst {
             // Set start date
             Integer startDateTime = Integer.valueOf(Datetime.now().millisecond());
 
-            // Send the request or send a Mock Response whilst running an apex test
-            this.response = (!Test.isRunningTest()) ? new Http().send(this.request) : utl.Mck.getInstance().respond(this.request);
-
-            // Only explicit nonce challenges are retried, once, with a fresh proof.
-            if(this.dpopCertificateName != null && this.dpopRetryNonceChallenge && oauth.DPoPResponse.isNonceChallenge(this.response)
-                && String.isNotBlank(oauth.DPoPResponse.nonce(this.response))){
-                this.dpopNonce = oauth.DPoPResponse.nonce(this.response);
-                this.setupRequest();
+            try{
+                // Send the request or send a Mock Response whilst running an apex test
                 this.response = (!Test.isRunningTest()) ? new Http().send(this.request) : utl.Mck.getInstance().respond(this.request);
-            }
-            if(this.dpopCertificateName != null && String.isNotBlank(oauth.DPoPResponse.nonce(this.response))){
-                this.dpopNonce = oauth.DPoPResponse.nonce(this.response);
+                this.captureDPoPNonce(this.response);
+
+                // Only explicit nonce challenges are retried, once, with a fresh proof.
+                if(this.dpopCertificateName != null && this.dpopRetryNonceChallenge && oauth.DPoPResponse.isNonceChallenge(this.response)
+                    && String.isNotBlank(oauth.DPoPResponse.nonce(this.response))){
+                    this.setupRequest();
+                    this.response = (!Test.isRunningTest()) ? new Http().send(this.request) : utl.Mck.getInstance().respond(this.request);
+                    this.captureDPoPNonce(this.response);
+                }
+            }finally{
+                // Publish after callouts, retaining a challenge even when the retry throws.
+                this.publishDPoPNonce();
             }
 
             // Calculate call duration in milliseconds
@@ -714,6 +731,28 @@ global with sharing class Rst {
 
 
     /** @description Generate a new proof after custom headers using the actual target URL. */
+    @TestVisible
+    private void captureDPoPNonce(HttpResponse value){
+        String nonce = oauth.DPoPResponse.nonce(value);
+        if(this.dpopCertificateName != null && String.isNotBlank(nonce)){
+            this.dpopNonce = nonce;
+            this.dpopNonceObtainedAt = System.now();
+        }
+    }
+
+    @TestVisible
+    private void publishDPoPNonce(){
+        if(this.dpopNonceContext == null || this.dpopNonceTtlSeconds == null || this.dpopNonceObtainedAt == null){
+            return;
+        }
+        Datetime expiresAt = this.dpopNonceObtainedAt.addSeconds(this.dpopNonceTtlSeconds);
+        if(this.dpopSharedNonce){
+            oauth.NonceStore.writeShared(this.dpopNonceContext, this.dpopNonce, this.dpopNonceObtainedAt, expiresAt);
+        }else{
+            oauth.NonceStore.write(this.dpopNonceContext, this.dpopNonce, this.dpopNonceObtainedAt, expiresAt);
+        }
+    }
+
     private void generateDPoPHeaders(){
         if(this.dpopCertificateName == null){ return; }
         String target = this.request.getEndpoint();

@@ -4,8 +4,8 @@
       "path": "force-app/package",
       "default": true,
       "package": "Lightweight - REST Util",
-      "versionName": "v68.0 - 0.15",
-      "versionNumber": "0.15.0.NEXT",
+      "versionName": "v68.0 - 0.16",
+      "versionNumber": "0.16.0.NEXT",
       "versionDescription": "A lightweight Apex utility for executing (Salesforce) REST based APIs",
       "ancestorVersion": "HIGHEST",
       "dependencies": [
@@ -45,6 +45,7 @@
     "Lightweight - REST Util@0.15.0-3": "04tP3000002LvyDIAS",
     "Lightweight - REST Util@0.15.0-4": "04tP3000002M6TpIAK",
     "Lightweight - REST Util@0.15.0-5": "04tP3000002M6onIAC",
-    "Lightweight - REST Util@0.15.0-6": "04tP3000002MBrhIAG"
+    "Lightweight - REST Util@0.15.0-6": "04tP3000002MBrhIAG",
+    "Lightweight - REST Util@0.16.0-1": "04tP3000002MEWDIA4"
   }
 }
