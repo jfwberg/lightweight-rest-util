@@ -8,6 +8,46 @@
 @IsTest
 private with sharing class RstTest {
 
+    @IsTest
+    static void testDPoPRequiresCertificate(){
+        try{
+            new Rst().setDPoPCertificate(' ');
+            Assert.fail('Blank certificate must fail.');
+        }catch(Rst.RestUtilException e){
+            Assert.isTrue(e.getMessage().contains('certificate unique name'));
+        }
+    }
+
+    @IsTest
+    static void testDPoPNamedCredentialRequiresRealUrl(){
+        try{
+            new Rst('Remote').setDPoPCertificate('DPoP_Key').setupRequest();
+            Assert.fail('A callout alias cannot be used as htu.');
+        }catch(Rst.RestUtilException e){
+            Assert.isTrue(e.getMessage().contains('actual HTTPS URL'));
+        }
+    }
+
+    @IsTest
+    static void testDPoPRequiresTokenAndRedactsOnFailure(){
+        Rst callout = new Rst('https://example.com', (String) null).setDPoPCertificate('DPoP_Key');
+        try{
+            callout.setupRequest();
+            Assert.fail('Resource proofs require a token.');
+        }catch(Rst.RestUtilException e){
+            Assert.isTrue(e.getMessage().contains('fresh access token'));
+        }
+        callout = new Rst('Remote').setBearerToken('secret')
+            .setDPoPCertificate('DPoP_Key').setHeader('Authorization', 'secret-header');
+        try{
+            callout.call();
+            Assert.fail('Missing real URL must fail.');
+        }catch(Rst.RestUtilException e){
+            Assert.isTrue(e.getMessage().contains('actual HTTPS URL'));
+        }
+        Assert.areEqual(Rst.AUTH_HEADER_HIDDEN_MESSAGE, callout.getRequest().getHeader('Authorization'));
+    }
+
     /** **************************************************************************************************** **
      **                                          PRIVATE VARIABLES                                           **
      ** **************************************************************************************************** **/
@@ -170,7 +210,7 @@ private with sharing class RstTest {
 
         // Validate endpoint URL
         Assert.areEqual(
-            URL.getOrgDomainUrl().toExternalForm() + '/services/data/v60.0',
+            URL.getOrgDomainUrl().toExternalForm() + '/services/data/' + Rst.TEST_API_VERSION,
             callout.getRequest().getEndpoint(),
             'Unexpected endpoint value'
         );

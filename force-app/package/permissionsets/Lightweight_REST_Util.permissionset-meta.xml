@@ -4,6 +4,10 @@
         <apexClass>Rst</apexClass>
         <enabled>true</enabled>
     </classAccesses>
+    <classAccesses>
+        <apexClass>RstDPoP</apexClass>
+        <enabled>true</enabled>
+    </classAccesses>
     <description>This permission set gives access to the Lightweight - REST Util package</description>
     <hasActivationRequired>false</hasActivationRequired>
     <label>Lightweight - REST Util</label>

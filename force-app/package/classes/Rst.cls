@@ -24,8 +24,15 @@ global with sharing class Rst {
     // The Bearer token (Session Id for Salesforce API)
     private transient String bearerToken;
 
+    private String dpopCertificateName;
+    private transient String dpopNonce;
+    private oauth.NonceContext dpopNonceContext;
+    private Boolean dpopSharedNonce = false;
+    private Boolean dpopRetryNonceChallenge = true;
+    private Boolean dpopResolveNamedCredential = false;
+
     // Default API Configuration
-    private String  apiVersion = 'v60.0';
+    private String  apiVersion = 'latest';
     private String  endpoint   = '';
     private Integer	timeout	   = 120000;
     private String  method     = 'GET';
@@ -71,7 +78,7 @@ global with sharing class Rst {
     @TestVisible private static final String TEST_SESSION_ID  = '[SESSION_ID]';
     @TestVisible private static final String TEST_ENDPOINT    = '/sobjects/account/describe';
     @TestVisible private static final String TEST_MY_DOMAIN   = 'https://mydomain.my.salesforce.com';
-    @TestVisible private static final String TEST_API_VERSION = 'v60.0';
+    @TestVisible private static final String TEST_API_VERSION = 'latest';
 
     // Http methods that require a post body
     @TestVisible private static final Set<String> METHODS_REQUIRING_BODY = new Set<String>{'POST','PUT','PATCH','DELETE'};
@@ -160,6 +167,15 @@ global with sharing class Rst {
      */
     global Rst setBaseUrl(String baseUrl){
         this.baseUrl = baseUrl;
+        if(String.isNotBlank(baseUrl)){
+            this.dpopResolveNamedCredential = false;
+        }
+        return this;
+    }
+
+    /** @description Use Named Credential details already resolved in the caller's namespace. */
+    global Rst setDPoPNamedCredential(ConnectApi.NamedCredential credential){
+        this.setBaseUrl(RstDPoP.credentialUrl(credential));
         return this;
     }
 
@@ -171,6 +187,66 @@ global with sharing class Rst {
      */
     global Rst setBearerToken(String bearerToken){
         this.bearerToken = bearerToken;
+        return this;
+    }
+
+    /** @description Enable DPoP using the certificate bound to the access token. */
+    global Rst setDPoPCertificate(String certificateName){
+        if(String.isBlank(certificateName)){
+            throw new RestUtilException('DPoP requires a certificate unique name.');
+        }
+        this.dpopCertificateName = certificateName;
+        return this;
+    }
+
+    /** @description Enable DPoP with an explicitly configured certificate; no provider metadata is read. */
+    global Rst setDPoP(String certificateName){
+        this.setDPoPCertificate(certificateName);
+        return this.setDPoP();
+    }
+
+    /** @description Enable DPoP after setDPoPCertificate; resolve a Named Credential URL automatically. */
+    global Rst setDPoP(){
+        if(String.isBlank(this.dpopCertificateName)){
+            throw new RestUtilException('DPoP requires a certificate unique name. Use setDPoP(certificateName).');
+        }
+        this.dpopResolveNamedCredential = String.isNotBlank(this.namedCredential) && String.isBlank(this.baseUrl);
+        return this;
+    }
+
+    /** @description Set an initial nonce, preserving the exact server value. */
+    global Rst setDPoPNonce(String nonce){
+        this.dpopNonce = nonce;
+        return this;
+    }
+
+    /** @description Read an optional stored nonce; explicitly select shared scope for named principals. */
+    global Rst setDPoPNonceContext(oauth.NonceContext context, Boolean shared){
+        this.dpopNonceContext = context;
+        this.dpopSharedNonce = shared == true;
+        return this;
+    }
+
+    /**
+     * @description Configure optional nonce storage without constructing an oauth.NonceContext.
+     *              Identifiers and scope must match the nonce writer. Set the certificate first.
+     *              The helper derives the token origin and certificate key thumbprint.
+     */
+    global Rst setDPoPNonceContext(String prefix, String provider, String clientId,
+        String tokenEndpoint, Boolean shared){
+        if(String.isBlank(this.dpopCertificateName)){
+            throw new RestUtilException('Set the DPoP certificate before configuring nonce storage.');
+        }
+        if(shared == null){
+            throw new RestUtilException('Select per-user or shared DPoP nonce storage explicitly.');
+        }
+        return this.setDPoPNonceContext(RstDPoP.nonceContext(prefix, provider, clientId,
+            tokenEndpoint, this.dpopCertificateName), shared);
+    }
+
+    /** @description Enable or disable the single automatic nonce-challenge retry (default true). */
+    global Rst setDPoPNonceRetry(Boolean enabled){
+        this.dpopRetryNonceChallenge = enabled == true;
         return this;
     }
 
@@ -415,11 +491,20 @@ global with sharing class Rst {
      */
     global Rst setupRequest(){
 
+        if(this.dpopResolveNamedCredential){
+            String credentialUrl = RstDPoP.namedCredentialUrl(this.namedCredential);
+            if(String.isBlank(this.baseUrl)){
+                this.baseUrl = credentialUrl;
+            }
+            this.dpopResolveNamedCredential = false;
+        }
+
         // Set the basic request parameters
         this.request.setTimeout(this.timeout);
-        this.request.setMethod(this.method);
+        this.request.setMethod(this.dpopCertificateName == null || this.method == null ? this.method : this.method.toUpperCase());
         this.request.setEndpoint(this.generateFullEndpoint());
         this.generateHeaders();
+        this.generateDPoPHeaders();
 
         // Check if the request has a specific mock response identifier
         if(!String.isBlank(this.mockResponseIdentifier)){
@@ -448,6 +533,12 @@ global with sharing class Rst {
      */
     global Rst call(){
         try{
+            if(this.dpopCertificateName != null && this.dpopNonceContext != null){
+                oauth.NonceValue stored = this.dpopSharedNonce
+                    ? oauth.NonceStore.readShared(this.dpopNonceContext)
+                    : oauth.NonceStore.read(this.dpopNonceContext);
+                this.dpopNonce = stored == null ? null : stored.getNonce();
+            }
             // Setup the request before it is called
             this.setupRequest();
 
@@ -456,6 +547,17 @@ global with sharing class Rst {
 
             // Send the request or send a Mock Response whilst running an apex test
             this.response = (!Test.isRunningTest()) ? new Http().send(this.request) : utl.Mck.getInstance().respond(this.request);
+
+            // Only explicit nonce challenges are retried, once, with a fresh proof.
+            if(this.dpopCertificateName != null && this.dpopRetryNonceChallenge && oauth.DPoPResponse.isNonceChallenge(this.response)
+                && String.isNotBlank(oauth.DPoPResponse.nonce(this.response))){
+                this.dpopNonce = oauth.DPoPResponse.nonce(this.response);
+                this.setupRequest();
+                this.response = (!Test.isRunningTest()) ? new Http().send(this.request) : utl.Mck.getInstance().respond(this.request);
+            }
+            if(this.dpopCertificateName != null && String.isNotBlank(oauth.DPoPResponse.nonce(this.response))){
+                this.dpopNonce = oauth.DPoPResponse.nonce(this.response);
+            }
 
             // Calculate call duration in milliseconds
             this.executionTime = (Integer.valueOf(Datetime.now().millisecond()) - startDateTime);
@@ -475,6 +577,16 @@ global with sharing class Rst {
 
         }catch(Exception e){
             throw new RestUtilException(e.getMessage());
+        }finally{
+            if(String.isNotBlank(this.bearerToken)){
+                this.bearerToken = Rst.AUTH_HEADER_HIDDEN_MESSAGE;
+            }
+            if(String.isNotBlank(this.request.getHeader(Rst.AUTH_HEADER))){
+                this.request.setHeader(Rst.AUTH_HEADER, Rst.AUTH_HEADER_HIDDEN_MESSAGE);
+            }
+            if(String.isNotBlank(this.request.getHeader('DPoP'))){
+                this.request.setHeader('DPoP', '[DPOP_PROOF_HIDDEN]');
+            }
         }
     }
 
@@ -601,10 +713,31 @@ global with sharing class Rst {
     }
 
 
-    /**
-     * @description Method that generates the default and custom headers into the
-     *              HttpRequest. Custom headers will override the default headers
-     */
+    /** @description Generate a new proof after custom headers using the actual target URL. */
+    private void generateDPoPHeaders(){
+        if(this.dpopCertificateName == null){ return; }
+        String target = this.request.getEndpoint();
+        if(String.isNotBlank(this.namedCredential)){
+            if(String.isBlank(this.baseUrl)){
+                throw new RestUtilException('DPoP with a Named Credential requires setBaseUrl with its actual HTTPS URL.');
+            }
+            target = this.baseUrl + target.substring(('callout:' + this.namedCredential).length());
+            oauth.DPoPProof.targetUri(target);
+            this.request.setHeader(Rst.AUTH_HEADER, oauth.DPoPProof.authorizationFormula());
+            this.request.setHeader('DPoP', oauth.DPoPProof.forNamedCredential(
+                this.method, target, this.dpopCertificateName, this.dpopNonce));
+        }else{
+            if(String.isBlank(this.bearerToken) || this.bearerToken == Rst.AUTH_HEADER_HIDDEN_MESSAGE){
+                throw new RestUtilException('DPoP requires a fresh access token.');
+            }
+            this.request.setHeader(Rst.AUTH_HEADER, 'DPoP ' + this.bearerToken);
+            this.request.setHeader('DPoP', oauth.DPoPProof.resource(
+                this.method, target, this.dpopCertificateName, this.dpopNonce, this.bearerToken));
+        }
+    }
+
+
+    /** @description Apply default headers followed by caller overrides. */
     private void generateHeaders(){
 
         // If there is no content type set, override it with a default content type

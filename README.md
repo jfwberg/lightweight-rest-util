@@ -12,24 +12,176 @@ It will handle the error response codes by throwing an ```utl.RestUtilException`
 It's designed to work with method chaining so that full callouts can be performed in a single line without the need for verbose class construction on larger configurations.
 
 ## Dependency - Package Info
-The following package need to be installed first before installing this package.
-If you use the *managed package* you need to installed the managed package dependency and if you use the *unlocked version* you need to use the unlocked dependency.
+Install the following managed dependencies before installing this package.
+
 | Info | Value |
 |---|---|
 |Name|Lightweight - Apex Unit Test Util v2|
-|Version|2.7.0-1|
-|Managed Installation URL | */packaging/installPackage.apexp?p0=04tP3000001adwjIAA*
-|Unlocked Installation URL| */packaging/installPackage.apexp?p0=04tP3000001adv7IAA*
+|Version|2.9.0-1|
+|Managed Installation URL | */packaging/installPackage.apexp?p0=04tP3000002MBWjIAO*
 |Github URL | https://github.com/jfwberg/lightweight-apex-unit-test-util-v2
+
+| Info | Value |
+|---|---|
+|Name|Lightweight - OAuth DPoP Util|
+|Version|0.1.0-3|
+|Namespace|`oauth`|
+|Managed Installation URL | */packaging/installPackage.apexp?p0=04tP3000002MBTVIA4*|
+|Github URL | https://github.com/jfwberg/lightweight-oauth-dpop-util|
 
 ## REST Util - Package info
 | Info | Value |
 |---|---|
 |Name|Lightweight - Apex REST Util|
-|Version|0.14.0-1|
-|Managed Installation URL | */packaging/installPackage.apexp?p0=04tP3000001mG8LIAU*
-|Unlocked Installation URL| */packaging/installPackage.apexp?p0=04tP3000001mG9xIAE* 
+|Version|0.15.0-6|
+|Managed Installation URL | */packaging/installPackage.apexp?p0=04tP3000002MBrhIAG*
 
+
+## DPoP resource calls
+
+### Provider-independent configuration
+
+```apex
+HttpResponse response = new utl.Rst('Home_Org', true)
+    .setDPoP('Home_Org_DPoP')
+    .setEndpoint('/limits')
+    .call()
+    .getResponse();
+```
+
+Supply the certificate unique name used to bind the access token. The library
+resolves the actual URL from the Named Credential, validates its header options,
+and generates each request proof. No Auth Provider package or metadata is required.
+Use the one-argument constructor for non-Salesforce APIs and supply their resource path.
+The Named Credential must already hold a DPoP-bound access token.
+
+Optionally supply `.setDPoPNonce(nonce)` or `.setDPoPNonceContext(context, shared)`.
+Store context identifiers must match the nonce writer; they cannot be guessed from
+a resource URL or certificate. Shared scope must be explicitly selected.
+Without a store context, no nonce-store permissions or reads are needed.
+Explicit nonce challenges are retried once with a fresh proof.
+
+| DPoP input | Source or fluent setter |
+|---|---|
+| Actual resource base URL | Named Credential; optionally override with `setBaseUrl(url)` |
+| Header formula settings | Validated on the Named Credential |
+| Stored access token | Named Credential; alternatively `setBearerToken(token)` for direct calls |
+| HTTP method and resource path | `setMethod(method)` and `setEndpoint(path)` |
+| DPoP signing certificate | `setDPoP(certificateName)` |
+| Initial nonce | Optional `setDPoPNonce(nonce)` |
+| Nonce-store context and scope | Optional `setDPoPNonceContext(...)` |
+| Automatic nonce-challenge retry | `setDPoPNonceRetry(enabled)`, default true |
+
+For nonce storage, supply the same identity values used by any nonce writer:
+
+```apex
+utl.Rst request = new utl.Rst('Home_Org', true)
+    .setDPoP('Home_Org_DPoP')
+    .setDPoPNonceContext(
+        'my-integration',          // Writer's context prefix
+        'my-provider',             // Writer's provider identifier
+        'my-client-id',            // OAuth client identifier
+        'https://example.com/oauth/token',
+        false                     // false: executing user; true: shared store
+    )
+    .setEndpoint('/limits');
+```
+
+The library derives the token endpoint origin and certificate thumbprint for that
+context. These identifiers are examples, not defaults. A resource Named Credential
+does not reliably identify an arbitrary nonce writer or its context namespace;
+scope is therefore explicit. Alternatively, pass an existing `oauth.NonceContext`.
+
+The client ID is required by the current **nonce-store identity**, not by the
+resource proof generator. The OAuth utility hashes the context prefix, provider,
+client ID, token origin and certificate thumbprint together; user/shared scope is
+handled separately. Readers must supply the same identity as the writer. For the
+JWT Bearer integration, this client ID is the JWT issuer used during token acquisition.
+It is an identifier, not the client secret.
+
+The client ID could be discovered from linked credential/authentication metadata
+where exposed, with an explicit fallback for other authentication flows. REST Util
+does not implement that discovery yet. Replacing it with the Named Credential name
+would select a different store entry and would not reuse token-acquisition nonces.
+A different store-key design is possible, but both the nonce writer and reader
+would need to adopt it, with migration and isolation between clients considered.
+Calls that use no shared nonce store do not need a client ID; they can rely on
+nonce challenges when the server supports that recovery flow.
+
+An explicit `setBaseUrl` affects proof generation, while the actual HTTP destination
+still comes from the Named Credential; the override must describe that destination.
+Supplying it bypasses automatic ConnectApi metadata lookup. You are then responsible
+for the Named Credential's header options and matching URL. If metadata lookup works
+from the caller but fails inside the managed library, use
+`.setDPoPNamedCredential(ConnectApi.NamedCredentials.getNamedCredential('oauth__Home_Org'))`.
+This validates the caller-resolved details and reuses their URL without another lookup
+inside REST Util. Keep the constructor's credential name pointed at the same credential.
+
+This source changes the earlier beta shortcut: `setDPoP(String)` now accepts a
+certificate name, not an Auth Provider configuration name. The record overload and
+provider metadata discovery have been removed. `setDPoP()` requires an earlier
+`setDPoPCertificate(...)` call. These changes require a new deployment/build.
+
+### Explicit configuration
+
+Install **Lightweight - OAuth DPoP Util 0.1.0-2** (`04tP3000002LtrZIAS`)
+before installing REST Util. Assign its `DPoP_Utilities`
+permission set, plus `Nonce_Read_Own` or `Nonce_Read_Shared` when using nonce storage.
+
+Use the same certificate that bound the access token. DPoP is opt-in; existing
+Bearer calls retain their authentication behavior.
+
+```apex
+// Named Credential: baseUrl must exactly match its configured URL
+// (including any base path; omit a trailing slash when endpoint starts with /).
+utl.Rst result = new utl.Rst('Remote_Org', true)
+    .setBaseUrl('https://example.my.salesforce.com')
+    .setDPoPCertificate('DPoP_Key')
+    .setEndpoint('/limits')
+    .call();
+
+// Caller-owned plaintext token.
+utl.Rst direct = new utl.Rst('https://example.my.salesforce.com', accessToken)
+    .setDPoPCertificate('DPoP_Key')
+    .setEndpoint('/services/data/v68.0/limits')
+    .call();
+```
+
+For Named Credentials, disable **Generate Authorization Header** and enable header
+merge fields/formulas. The utility generates `Authorization: DPoP` and a signed
+proof formula with the token hash at execution time. Its current formula helper
+supports RSA/RS256 and enforces Salesforce header/formula size limits.
+
+Set an initial nonce with `setDPoPNonce(nonce)`, or call
+`setDPoPNonceContext(context, shared)` with an `oauth.NonceContext` constructed
+using the same identifiers and certificate thumbprint as the nonce writer.
+`shared=true` explicitly reads named-principal storage; `false` reads the executing
+user's storage. Context reads occur at the start of `call()` and take precedence
+over an explicitly supplied nonce. `setupRequest()` uses the currently supplied
+nonce without reading storage.
+
+Proofs are generated for each request setup, using the complete resource URL;
+the OAuth utility removes query and fragment from `htu`. DPoP authentication
+headers take precedence over custom headers. An explicit `use_dpop_nonce` challenge
+with a nonblank `DPoP-Nonce` header triggers at most one retry, even for write
+methods. Ordinary authentication failures are not retried. Response handling runs
+on the final response. Returned nonces remain local to this instance; REST Util
+does not persist them or assume a server nonce lifetime. The caller can inspect
+the final response and publish a nonce with an appropriate expiry if needed.
+
+`call()` redacts Authorization and DPoP request headers on success and failure.
+`setupRequest()` exposes a live authenticated request for external execution;
+handle it as sensitive. Supply a fresh plaintext token before calling the same
+instance again. A resource call immediately after authentication or automatic
+token renewal can race asynchronous nonce-store delivery; recovery after a final
+failure belongs to the caller.
+
+Validation: run `RstTest` in an org with both dependencies installed. The new
+guard tests cover missing certificate, token, real URL, and failure redaction.
+Before release, exercise both examples with a token-bound certificate and verify
+the proof signature, `ath`, method/URL binding, nonce challenge retry, per-user and
+shared storage, and Named Credential renewal. These require a configured org and
+cannot be established by local source checks.
 
 ## Default values
 - Timeout     : 120,000ms

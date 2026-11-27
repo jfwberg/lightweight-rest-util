@@ -4,26 +4,16 @@
       "path": "force-app/package",
       "default": true,
       "package": "Lightweight - REST Util",
-      "versionName": "v66.0 - 0.14",
-      "versionNumber": "0.14.0.NEXT",
+      "versionName": "v68.0 - 0.15",
+      "versionNumber": "0.15.0.NEXT",
       "versionDescription": "A lightweight Apex utility for executing (Salesforce) REST based APIs",
       "ancestorVersion": "HIGHEST",
       "dependencies": [
         {
-          "package": "Lightweight - Apex Unit Test Util v2@2.7.0-1"
-        }
-      ]
-    },
-    {
-      "path": "force-app/package",
-      "default": false,
-      "package": "Lightweight - REST Util (Unlocked)",
-      "versionName": "v66.0 - 0.14",
-      "versionNumber": "0.14.0.NEXT",
-      "versionDescription": "A lightweight Apex utility for executing (Salesforce) REST based APIs",
-      "dependencies": [
+          "package": "Lightweight - Apex Unit Test Util v2@2.9.0-1"
+        },
         {
-          "package": "Lightweight - Apex Unit Test Util v2 (Unlocked)@2.7.0-1"
+          "package": "Lightweight - OAuth DPoP Util@0.1.0-3"
         }
       ]
     }
@@ -31,10 +21,10 @@
   "name": "lightweight-rest-util",
   "namespace": "utl",
   "sfdcLoginUrl": "https://login.salesforce.com",
-  "sourceApiVersion": "66.0",
+  "sourceApiVersion": "68.0",
   "packageAliases": {
-    "Lightweight - Apex Unit Test Util v2@2.7.0-1": "04tP3000001adwjIAA",
-    "Lightweight - Apex Unit Test Util v2 (Unlocked)@2.7.0-1": "04tP3000001adv7IAA",
+    "Lightweight - OAuth DPoP Util@0.1.0-3": "04tP3000002MBTVIA4",
+    "Lightweight - Apex Unit Test Util v2@2.9.0-1": "04tP3000002MBWjIAO",
     "Lightweight - REST Util": "0HoP30000000001KAA",
     "Lightweight - REST Util@0.1.0-1": "04tP30000003jDVIAY",
     "Lightweight - REST Util@0.1.0-2": "04tP30000003jTdIAI",
@@ -50,18 +40,11 @@
     "Lightweight - REST Util@0.11.0-1": "04tP3000000M6gHIAS",
     "Lightweight - REST Util@0.12.0-1": "04tP3000000tD33IAE",
     "Lightweight - REST Util@0.13.0-1": "04tP3000000wMhhIAE",
-    "Lightweight - REST Util (Unlocked)": "0HoP3000000001dKAA",
-    "Lightweight - REST Util (Unlocked)@0.1.0-1": "04tP30000003ksjIAA",
-    "Lightweight - REST Util (Unlocked)@0.1.0-2": "04tP30000003m1hIAA",
-    "Lightweight - REST Util (Unlocked)@0.2.0-1": "04tP30000004BPtIAM",
-    "Lightweight - REST Util (Unlocked)@0.3.0-1": "04tP30000005T9RIAU",
-    "Lightweight - REST Util (Unlocked)@0.7.0-1": "04tP30000006qAPIAY",
-    "Lightweight - REST Util (Unlocked)@0.8.0-1": "04tP300000079JVIAY",
-    "Lightweight - REST Util (Unlocked)@0.9.0-1": "04tP30000007FVNIA2",
-    "Lightweight - REST Util (Unlocked)@0.10.0-1": "04tP30000007sQHIAY",
-    "Lightweight - REST Util (Unlocked)@0.11.0-1": "04tP3000000M6htIAC",
-    "Lightweight - REST Util (Unlocked)@0.12.0-1": "04tP3000000tD6HIAU",
-    "Lightweight - REST Util (Unlocked)@0.13.0-1": "04tP3000000wMkvIAE",
-    "Lightweight - REST Util (Unlocked)@0.14.0-1": "04tP3000001mG9xIAE"
+    "Lightweight - REST Util@0.15.0-1": "04tP3000002LvGfIAK",
+    "Lightweight - REST Util@0.15.0-2": "04tP3000002LvdFIAS",
+    "Lightweight - REST Util@0.15.0-3": "04tP3000002LvyDIAS",
+    "Lightweight - REST Util@0.15.0-4": "04tP3000002M6TpIAK",
+    "Lightweight - REST Util@0.15.0-5": "04tP3000002M6onIAC",
+    "Lightweight - REST Util@0.15.0-6": "04tP3000002MBrhIAG"
   }
 }
